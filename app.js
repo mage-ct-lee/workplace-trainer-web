@@ -23,15 +23,26 @@
     } catch (e) { /* private mode or blocked: do not keep it this time */ }
     return { items: {}, exams: {} };
   }
-  var state = load();
-  state.items = state.items || {};
-  state.exams = state.exams || {};
+  var state;
+
+  // Read the progress again before each change. Another tab of this
+  // browser can have saved answers or a passed exam since this tab
+  // opened; a save from the old copy would remove them.
+  function refresh() {
+    var fresh = load();
+    if (!fresh || typeof fresh !== "object") fresh = {};
+    fresh.items = fresh.items || {};
+    fresh.exams = fresh.exams || {};
+    state = fresh;
+  }
+  refresh();
 
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {}
   }
 
   function record(item, ok) {
+    refresh();
     var s = state.items[item] || { n: 0, ok: 0 };
     s.n += 1;
     if (ok) s.ok += 1;
@@ -328,8 +339,16 @@
   function answerNumber(text) {
     if (run.answered) return;
     var cur = run.list[run.at];
-    var v = parseFloat(String(text).replace(/[,，%\s]/g, ""));
-    if (isNaN(v)) return;
+    // A phone keyboard in Chinese mode types full-width digits.
+    var v = parseFloat(String(text).replace(/[０-９．－＋]/g, function (c) {
+      return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
+    }).replace(/[,，%％\s]/g, ""));
+    if (isNaN(v)) {
+      var fb = document.getElementById("fb");
+      fb.className = "feedback bad";
+      fb.textContent = "請輸入數字，例如 183.3。";
+      return;
+    }
     var ok = Math.abs(v - cur.q.num) < Math.pow(10, -cur.q.dec) + 1e-9;
     document.getElementById("num").disabled = true;
     finish(ok, cur.q.shown);
@@ -360,6 +379,7 @@
     var share = total ? run.right / total : 0;
     var note = "";
     if (run.kind === "exam") {
+      refresh();
       var before = state.exams[run.extra] || 0;
       if (share > before) { state.exams[run.extra] = share; save(); }
       note = share >= PASS ? "<p>達標。稱號：" +
@@ -419,6 +439,7 @@
   // --- routes ------------------------------------------------------------
 
   function route(force) {
+    refresh();
     var parts = (location.hash || "#/").slice(2).split("/");
     var page = parts[0], arg = parts[1];
     if (page === "unit" && D.lessons[arg]) unitPage(arg);
