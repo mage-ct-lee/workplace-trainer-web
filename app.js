@@ -14,13 +14,34 @@
   var PASS = 0.9;          // threshold of a level exam
   var app = document.getElementById("app");
 
+  // data.js did not load (network error, or a blocked script).
+  if (!D || !D.levels) {
+    app.innerHTML = '<div class="card"><p>題庫沒有載入，可能是網路中斷。' +
+      "請確認網路連線，再重新整理這一頁。</p></div>";
+    return;
+  }
+
+  function has(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
   // --- progress ------------------------------------------------------------
 
+  // True when this browser cannot keep the progress (site data
+  // blocked, or the storage is full). Then the progress of this visit
+  // stays in the page only, and refresh() must not replace it.
+  var pageOnly = false;
+
   function load() {
+    var raw;
     try {
-      var raw = localStorage.getItem(STORE);
+      raw = localStorage.getItem(STORE);
+    } catch (e) {
+      return null;   // blocked: keep the progress in the page this time
+    }
+    try {
       if (raw) return JSON.parse(raw);
-    } catch (e) { /* private mode or blocked: do not keep it this time */ }
+    } catch (e) { /* damaged copy: start again */ }
     return { items: {}, exams: {} };
   }
   var state;
@@ -29,7 +50,12 @@
   // browser can have saved answers or a passed exam since this tab
   // opened; a save from the old copy would remove them.
   function refresh() {
+    if (pageOnly && state) return;
     var fresh = load();
+    if (fresh === null) {
+      pageOnly = true;
+      if (state) return;
+    }
     if (!fresh || typeof fresh !== "object") fresh = {};
     fresh.items = fresh.items || {};
     fresh.exams = fresh.exams || {};
@@ -38,7 +64,11 @@
   refresh();
 
   function save() {
-    try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {}
+    try {
+      localStorage.setItem(STORE, JSON.stringify(state));
+    } catch (e) {
+      pageOnly = true;
+    }
   }
 
   function record(item, ok) {
@@ -340,9 +370,10 @@
     if (run.answered) return;
     var cur = run.list[run.at];
     // A phone keyboard in Chinese mode types full-width digits.
+    // Some keyboards type the minus sign U+2212 (−).
     var v = parseFloat(String(text).replace(/[０-９．－＋]/g, function (c) {
       return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
-    }).replace(/[,，%％\s]/g, ""));
+    }).replace(/−/g, "-").replace(/[,，%％\s]/g, ""));
     if (isNaN(v)) {
       var fb = document.getElementById("fb");
       fb.className = "feedback bad";
@@ -442,9 +473,12 @@
     refresh();
     var parts = (location.hash || "#/").slice(2).split("/");
     var page = parts[0], arg = parts[1];
-    if (page === "unit" && D.lessons[arg]) unitPage(arg);
-    else if (page === "practice" && D.lessons[arg]) practice(arg);
-    else if (page === "exam" && D.levels[+arg]) exam(+arg);
+    // A typed address can name a built-in property ("constructor").
+    if (page === "unit" && has(D.lessons, arg)) unitPage(arg);
+    else if (page === "practice" && has(D.lessons, arg)) practice(arg);
+    else if (page === "exam" && /^\d+$/.test(arg || "") && D.levels[+arg]) {
+      exam(+arg);
+    }
     else if (page === "review") review();
     else home();
   }
